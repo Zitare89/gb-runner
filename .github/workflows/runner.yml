@@ -1,0 +1,58 @@
+name: Ranked relay
+
+# Plays the ranked slots booked in the private bot repo (bookings.txt), one run after another.
+# Start it once by hand (Actions → Ranked relay → Run workflow); each run starts the next one
+# until no booked slot is left. See runner.py for the timing.
+# Only the owner (manual) or the workflow itself can start it: no pull_request triggers.
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write     # start the next run
+  contents: read
+
+concurrency:
+  group: ranked-relay
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the bot (private repo)
+        uses: actions/checkout@v4
+        with:
+          repository: Zitare89/Fastboooi
+          token: ${{ secrets.BOT_REPO_TOKEN }}
+          path: bot
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the grocerybot client
+        run: |
+          curl -fsSL https://grocerybot.no/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Wait, play or hand over
+        id: relay
+        env:
+          GROCERYBOT_API_KEY: ${{ secrets.GROCERYBOT_API_KEY }}
+          GROCERYBOT_PLAIN: "1"
+        run: |
+          if [ -z "$GROCERYBOT_API_KEY" ]; then echo "Missing secret GROCERYBOT_API_KEY"; exit 1; fi
+          python -u runner.py
+
+      - name: Start the next run
+        if: always() && steps.relay.outputs.next_run == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/workflows/runner.yml/dispatches" \
+            -d '{"ref":"${{ github.ref_name }}"}'
+          echo "Next run started."
