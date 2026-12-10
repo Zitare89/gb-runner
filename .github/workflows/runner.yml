@@ -45,6 +45,12 @@ jobs:
           GROCERYBOT_PLAIN: "1"
         run: |
           if [ -z "$GROCERYBOT_API_KEY" ]; then echo "Missing secret GROCERYBOT_API_KEY"; exit 1; fi
+          # Accept a pasted "GROCERYBOT_API_KEY=gb2_... grocerybot ranked" line, quotes or spaces: keep only the token.
+          KEY=$(printf '%s' "$GROCERYBOT_API_KEY" | grep -oE 'gb2_[A-Za-z0-9_-]+' | head -n 1 || true)
+          if [ -z "$KEY" ]; then echo "GROCERYBOT_API_KEY does not contain a gb2_ token: paste the token from grocerybot.no/account"; exit 1; fi
+          if [ "$KEY" != "$GROCERYBOT_API_KEY" ]; then echo "Note: GROCERYBOT_API_KEY had extra text around the token; using the token only."; fi
+          echo "::add-mask::$KEY"
+          export GROCERYBOT_API_KEY="$KEY"
           python -u runner.py
 
       - name: Start the next run
